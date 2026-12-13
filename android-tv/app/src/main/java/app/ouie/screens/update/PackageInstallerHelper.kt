@@ -4,9 +4,9 @@
 // The user must have granted "Install unknown apps" for our package via
 // Settings — we surface a clear error via ErrorBus when canRequestPackageInstalls()
 // returns false. Note: install REPLACES the running app — Android kills our
-// process and restarts it after install completes. SignageService START_STICKY
-// brings the headless service back; MainActivity reopens via launcher when the
-// operator next interacts.
+// process and starts nothing; BootReceiver's MY_PACKAGE_REPLACED handling
+// brings SignageService back, and MainActivity too when "Display over other
+// apps" is granted (see AndroidManifest.xml).
 package app.ouie.screens.update
 
 import android.app.PendingIntent
@@ -50,13 +50,12 @@ class PackageInstallerHelper(
                 }
             }
 
-            // Status PendingIntent — required by PackageInstaller.commit().
-            // We don't process the result (Android's system dialog handles UX);
-            // the broadcast is fired only so commit() doesn't reject for a
-            // missing receiver. Using FLAG_MUTABLE because the system fills in
-            // status extras.
-            val statusIntent = Intent("app.ouie.screens.OTA_INSTALL_STATUS")
-                .setPackage(context.packageName)
+            // Status PendingIntent. OtaInstallStatusReceiver starts the
+            // Install confirmation Android hands back (without it, the commit
+            // waits for a user action nobody is shown) and reports failures.
+            // FLAG_MUTABLE because the system fills in the status extras.
+            val statusIntent = Intent(context, OtaInstallStatusReceiver::class.java)
+                .setAction(OtaInstallStatusReceiver.ACTION)
             val statusPi = PendingIntent.getBroadcast(
                 context,
                 versionCode,

@@ -33,7 +33,7 @@ android {
         applicationId = "app.ouie.screens"
         minSdk = 26              // Android TV 8.0 floor; current F&B TVs are newer
         targetSdk = 35
-        versionCode = 10
+        versionCode = 11
 
         // versionName is what the TV reports as `screens.app_version` on every
         // heartbeat, so it MUST identify the build. It didn't: every build from
@@ -43,23 +43,22 @@ android {
         // identity-recovery fix (PR #11) or a pre-fix build. The short git SHA
         // makes each build distinguishable without an on-site `adb shell
         // dumpsys package`. Falls back to "nogit" for source-archive builds.
-        versionName = "1.1.0-ouie+$gitShortSha"
+        versionName = "1.2.0-ouie+$gitShortSha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Compiled screens API base, baked at build time; the app uses it until
         // a server-sent api_base_url hint is validated and adopted, and returns
-        // to it when the server stops sending one. Defaults to the legacy edge
-        // functions under SUPABASE_URL (env or gradle property; defaults to ouie
-        // PROD; override locally with -PSUPABASE_URL=... for STG smoke). Bake a
-        // Next base, whose responses carry the hint, with
-        // -PSCREENS_COMPILED_API_BASE_URL=https://<host>/api/screens/v1/
-        // (gradle property only, so a stray shell variable cannot repoint a build).
-        val supabaseUrl = (project.findProperty("SUPABASE_URL") as String?)
-            ?: System.getenv("SUPABASE_URL")
-            ?: "https://glvoigzqwtpgkemnaubo.supabase.co"
+        // to it when the server stops sending one. Precedence:
+        //   1. -PSCREENS_COMPILED_API_BASE_URL=https://<host>/api/screens/v1/
+        //   2. -PSUPABASE_URL=<url>: legacy edge functions at <url>/functions/v1/
+        //      (local Supabase smoke only)
+        //   3. ouie PROD's screens API, https://ouie.app/api/screens/v1/
+        // Gradle properties only, never environment variables, so a stray shell
+        // variable on a build machine cannot repoint a build.
         val apiBaseUrl = (project.findProperty("SCREENS_COMPILED_API_BASE_URL") as String?)
-            ?: (supabaseUrl.trimEnd('/') + "/functions/v1/")
+            ?: (project.findProperty("SUPABASE_URL") as String?)?.let { it.trimEnd('/') + "/functions/v1/" }
+            ?: "https://ouie.app/api/screens/v1/"
         require(Regex("^https?://[^/?#\\s]+/([^?#\\s]*/)?$").matches(apiBaseUrl)) {
             "SCREENS_COMPILED_API_BASE_URL must be an http(s) URL ending with '/' (Retrofit resolves endpoints relative to it)"
         }

@@ -19,6 +19,13 @@
          event if denied. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Lets BootReceiver bring MainActivity back after boot or a self-update.
+         Android 10+ blocks that background activity start unless the operator
+         has allowed "Display over other apps" for this app (Settings → Apps →
+         Special app access); without it only SignageService comes back.
+         Declaring it grants nothing by itself. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -70,8 +77,16 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <!-- Relaunch after an OTA (or any reinstall) replaced this app. -->
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Install-session status from PackageInstallerHelper; only this app's
+             PendingIntent targets it. -->
+        <receiver
+            android:name=".update.OtaInstallStatusReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Plan 5 Task 6: Android 11+ package visibility — let our package see
