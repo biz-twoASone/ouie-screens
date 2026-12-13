@@ -25,6 +25,29 @@ val gitShortSha: String = try {
     "nogit"
 }
 
+/**
+ * Release signing inputs, each read from the Gradle property of that name, else
+ * the environment variable of that name (android-tv/README.md, "Release
+ * build"). Release builds used to be signed with the builder's own
+ * ~/.android/debug.keystore, which is how the key that signed the first
+ * deployed APKs was lost: every APK the fleet has installed must be signed by
+ * one key, or Android refuses the update. A release build with any of these
+ * unset FAILS; it never falls back to another key. Never commit a keystore or
+ * password: this repository is public.
+ */
+val releaseSigningNames = listOf(
+    "SCREENS_RELEASE_STORE_FILE",
+    "SCREENS_RELEASE_STORE_PASSWORD",
+    "SCREENS_RELEASE_KEY_ALIAS",
+    "SCREENS_RELEASE_KEY_PASSWORD",
+)
+val releaseSigning: Map<String, String> = releaseSigningNames.mapNotNull { name ->
+    providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull
+        ?.takeIf { it.isNotBlank() }
+        ?.let { name to it }
+}.toMap()
+val releaseSigningMissing: List<String> = releaseSigningNames - releaseSigning.keys
+
 android {
     namespace = "app.ouie.screens"
     compileSdk = 35
@@ -66,20 +89,15 @@ android {
     }
 
     signingConfigs {
-        // Pre-launch deployment uses the Android debug keystore to sign release
-        // builds. This unblocks sideload-and-go for the first PROD TV without
-        // forcing a release-keystore provisioning step. Sunset condition: at
-        // first non-owner onboard (see CLAUDE.md Project Status), generate a
-        // dedicated release keystore (`keytool -genkey ...`) and switch this
-        // block to read from a keystore.properties file. Switching keystores
-        // requires uninstall+reinstall of any deployed APKs (Android refuses
-        // in-place upgrades across signature mismatches); one re-pair is the
-        // cost. For the current single-TV PROD deployment, that's acceptable.
-        create("debugKeystore") {
-            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        // Only when every input is set; otherwise checkReleaseSigning fails the
+        // release build before anything is packaged.
+        if (releaseSigningMissing.isEmpty()) {
+            create("release") {
+                storeFile = file(releaseSigning.getValue("SCREENS_RELEASE_STORE_FILE"))
+                storePassword = releaseSigning.getValue("SCREENS_RELEASE_STORE_PASSWORD")
+                keyAlias = releaseSigning.getValue("SCREENS_RELEASE_KEY_ALIAS")
+                keyPassword = releaseSigning.getValue("SCREENS_RELEASE_KEY_PASSWORD")
+            }
         }
     }
 
@@ -89,7 +107,7 @@ android {
             isMinifyEnabled = false
         }
         release {
-            signingConfig = signingConfigs.getByName("debugKeystore")
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false                // no obfuscation in v1 — logs readable
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -134,6 +152,24 @@ android {
         }
     }
 }
+
+// Gates the release packaging tasks, not preReleaseBuild, so that unit tests
+// and lint of the release variant still run on machines without the key.
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
+    val missing = releaseSigningMissing
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Release signing is not configured: set ${missing.joinToString(", ")} " +
+                    "as Gradle properties (-PNAME=... or ~/.gradle/gradle.properties) or " +
+                    "environment variables. See android-tv/README.md, \"Release build\". " +
+                    "Release builds never fall back to the debug keystore."
+            )
+        }
+    }
+}
+tasks.matching { it.name == "packageRelease" || it.name == "signReleaseBundle" }
+    .configureEach { dependsOn(checkReleaseSigning) }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
