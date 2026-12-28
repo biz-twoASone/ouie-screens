@@ -1,6 +1,7 @@
 // android-tv/app/src/main/java/app/ouie/screens/heartbeat/HeartbeatScheduler.kt
 package app.ouie.screens.heartbeat
 
+import android.os.Process
 import android.os.SystemClock
 import app.ouie.screens.BuildConfig
 import app.ouie.screens.cache.CacheRootResolver
@@ -35,12 +36,14 @@ class HeartbeatScheduler(
     private val playbackStateSource: PlaybackStateSource,
     private val intervalMs: Long = 60_000,
     private val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    // Same clock as nowMs, which counts deep sleep; getStartUptimeMillis() does not.
+    // The process outlives this object: each SignageService start builds a new one.
+    private val processStartMs: () -> Long = Process::getStartElapsedRealtime,
 ) {
 
     private var job: Job? = null
     // Single-writer: only touched from the sendOne() coroutine. No @Volatile needed.
     private var firstAfterBoot: Boolean = true
-    private val processStartRealtime = nowMs()
 
     fun start() {
         if (job?.isActive == true) return
@@ -81,7 +84,7 @@ class HeartbeatScheduler(
 
     private suspend fun sendOne() {
         maybeForceFcmRefresh()
-        val uptimeSeconds = (nowMs() - processStartRealtime) / 1000
+        val uptimeSeconds = (nowMs() - processStartMs()) / 1000
         val pick = pickProvider()
         val cacheInfo = pick?.let {
             CacheStorageInfoBuilder.buildFrom(it, preloadStatusSource.current())
