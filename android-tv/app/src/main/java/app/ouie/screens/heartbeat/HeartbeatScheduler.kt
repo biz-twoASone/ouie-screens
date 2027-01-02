@@ -42,8 +42,6 @@ class HeartbeatScheduler(
 ) {
 
     private var job: Job? = null
-    // Single-writer: only touched from the sendOne() coroutine. No @Volatile needed.
-    private var firstAfterBoot: Boolean = true
 
     fun start() {
         if (job?.isActive == true) return
@@ -65,14 +63,13 @@ class HeartbeatScheduler(
      * first heartbeat after process start, force a token re-acquire — exercises
      * the GMS path which (per Plan 4.1 follow-up hypothesis) may unstick post-reboot
      * scenarios where the receive socket fails to re-establish on TCL Google
-     * TV. Subsequent calls are no-ops. Failures swallowed (we don't want one
-     * bad GMS call to abort the heartbeat itself).
+     * TV. Later calls in the process are no-ops. Failures swallowed (we don't
+     * want one bad GMS call to abort the heartbeat itself).
      *
      * Internal visibility so unit tests can drive this in isolation.
      */
     internal suspend fun maybeForceFcmRefresh() {
-        if (!firstAfterBoot) return
-        firstAfterBoot = false
+        if (!fcmTokenSource.claimStartRefresh()) return
         try {
             fcmTokenSource.forceRefresh()
         } catch (e: CancellationException) {

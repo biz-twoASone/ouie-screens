@@ -1,7 +1,6 @@
 // android-tv/app/src/test/java/app/ouie/screens/heartbeat/HeartbeatSchedulerFirstBootTest.kt
-// Plan 5 Phase 3 Task 21 — TDD.
-// Drives `maybeForceFcmRefresh()` in isolation — verifies the firstAfterBoot
-// state machine without standing up the heartbeat-loop coroutine.
+// Intent (Plan 5 Task 21): the FCM token is force-refreshed on the first
+// heartbeat of the app process, not of each SignageService start.
 package app.ouie.screens.heartbeat
 
 import app.ouie.screens.errorbus.ErrorBus
@@ -39,26 +38,31 @@ class HeartbeatSchedulerFirstBootTest {
             nowMs = { 0L },
         )
 
-    @Test fun `maybeForceFcmRefresh calls forceRefresh on first invocation only`() = runBlocking {
+    @Test fun `token is force-refreshed once even when the service restarts`() = runBlocking {
         val tokenScope = TestScope(UnconfinedTestDispatcher())
         val tokenSource = CountingTokenSource(tokenScope)
         val sched = newScheduler(tokenSource)
 
         sched.maybeForceFcmRefresh()
         sched.maybeForceFcmRefresh()
-        sched.maybeForceFcmRefresh()
+        // A service restart builds a new scheduler around the same process-wide token source.
+        newScheduler(tokenSource).maybeForceFcmRefresh()
 
         assertEquals(1, tokenSource.forceRefreshCalls)
     }
 
     @Test fun `maybeForceFcmRefresh swallows forceRefresh failures`() = runBlocking {
         val tokenScope = TestScope(UnconfinedTestDispatcher())
+        var attempts = 0
         val throwing = object : FcmTokenSource(tokenScope) {
-            override suspend fun forceRefresh() { throw RuntimeException("gms angry") }
+            override suspend fun forceRefresh() {
+                attempts++
+                throw RuntimeException("gms angry")
+            }
         }
         val sched = newScheduler(throwing)
-        // Should not propagate. If swallowed, return is normal; otherwise junit
-        // reports the RuntimeException as the failure cause.
         sched.maybeForceFcmRefresh()
+
+        assertEquals(1, attempts)
     }
 }
