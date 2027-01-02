@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -21,6 +22,13 @@ import kotlin.coroutines.resumeWithException
 open class FcmTokenSource(private val scope: CoroutineScope) {
 
     @Volatile private var cached: String? = null
+
+    // Held here, not on HeartbeatScheduler: this object lives as long as the app
+    // process, while each SignageService start builds a new scheduler.
+    private val startRefreshClaimed = AtomicBoolean()
+
+    /** True for the first caller in this app process only. */
+    fun claimStartRefresh(): Boolean = startRefreshClaimed.compareAndSet(false, true)
 
     fun current(): String? = cached
 
@@ -48,7 +56,7 @@ open class FcmTokenSource(private val scope: CoroutineScope) {
      * Side effect: GMS exercises the MTALK socket, which (per Plan 4.1 follow-up
      * hypothesis) may unstick a post-reboot scenario where the receive socket
      * fails to re-establish. Speculative — we cannot prove root cause without
-     * ADB on the TCL TV, but the cost is one extra RPC per boot.
+     * ADB on the TCL TV, but the cost is one extra RPC per app process.
      *
      * Suspending: caller should await before issuing the first heartbeat, but
      * failures are silent (heartbeat carries the cached value, which may still
